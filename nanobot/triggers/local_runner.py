@@ -71,6 +71,12 @@ async def _run_delivery(
             store, delivery, status="interrupted", error=str(exc) or exc.__class__.__name__,
         )
         raise
+    except _SkippedDeliveryError as exc:
+        _write_delivery_run_record(store, delivery, status="skipped", error=str(exc))
+        store.complete_delivery(delivery)
+        logger.info(
+            "Trigger: skipped delivery {} for {}: {}", delivery.id, delivery.trigger_id, exc,
+        )
     except _TerminalDeliveryError as exc:
         store.record_delivery(
             delivery.trigger_id, status="error", error=str(exc), run_at_ms=delivery.created_at_ms,
@@ -110,6 +116,10 @@ class _TerminalDeliveryError(RuntimeError):
     pass
 
 
+class _SkippedDeliveryError(RuntimeError):
+    pass
+
+
 async def _deliver_delivery(
     store: LocalTriggerStore,
     delivery: TriggerDelivery,
@@ -121,7 +131,7 @@ async def _deliver_delivery(
     if trigger is None:
         raise _TerminalDeliveryError("trigger not found")
     if not trigger.enabled:
-        raise _TerminalDeliveryError("trigger is disabled")
+        raise _SkippedDeliveryError("trigger is disabled")
     if not is_channel_enabled(trigger.channel):
         raise _TerminalDeliveryError(f"target channel is not enabled: {trigger.channel}")
 
